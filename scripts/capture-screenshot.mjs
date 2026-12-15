@@ -11,23 +11,49 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 const USERSCRIPT_PATH = path.join(REPO_ROOT, 'gmail-dracula.user.js');
+const DEFAULT_CDP = 'http://127.0.0.1:9222';
+const DEFAULT_OUT = path.join(REPO_ROOT, 'screenshot.png');
 
-const args = process.argv.slice(2);
-let cdpUrl = 'http://127.0.0.1:9222';
-let outPath = path.join(REPO_ROOT, 'screenshot.png');
+function usage() {
+  console.log(`Usage: node scripts/capture-screenshot.mjs [options]
 
-for (let i = 0; i < args.length; i++) {
-  if (args[i] === '--cdp' && args[i + 1]) cdpUrl = args[++i];
-  else if (args[i] === '--out' && args[i + 1]) outPath = path.resolve(args[++i]);
-  else if (args[i] === '-h' || args[i] === '--help') {
-    console.log('Usage: node scripts/capture-screenshot.mjs [--cdp http://127.0.0.1:9222] [--out screenshot.png]');
-    process.exit(0);
+Options:
+  --cdp <url>    CDP endpoint of a signed-in browser (default: ${DEFAULT_CDP})
+  --out <path>   Output PNG path (default: screenshot.png)
+  -h, --help     Show this help message`);
+}
+
+export function parseCliArgs(argv) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    strict: true,
+    allowPositionals: false,
+    options: {
+      cdp: { type: 'string', default: DEFAULT_CDP },
+      out: { type: 'string', default: DEFAULT_OUT },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
+  if (positionals.length > 0) {
+    throw new Error(`Unexpected argument: ${positionals[0]}`);
   }
+  if (!values.cdp || values.cdp.startsWith('-')) {
+    throw new Error(`Missing or invalid value for --cdp: "${values.cdp || ''}"`);
+  }
+  if (!values.out || values.out.startsWith('-')) {
+    throw new Error(`Missing or invalid value for --out: "${values.out || ''}"`);
+  }
+  return {
+    cdp: values.cdp,
+    out: path.resolve(values.out),
+    help: values.help,
+  };
 }
 
 const MOCK_LABELS = [
@@ -141,162 +167,211 @@ const MOCK_EMAILS = [
   },
 ];
 
-const userscriptSrc = fs.readFileSync(USERSCRIPT_PATH, 'utf8');
-const browser = await chromium.connectOverCDP(cdpUrl);
-const context = browser.contexts()[0] || (await browser.newContext({ viewport: { width: 1280, height: 800 } }));
-const page = await context.newPage();
-await page.setViewportSize({ width: 1280, height: 800 });
+async function captureScreenshot(opts) {
+  const userscriptSrc = fs.readFileSync(USERSCRIPT_PATH, 'utf8');
+  const browser = await chromium.connectOverCDP(opts.cdp);
+  let page = null;
 
-await page.addInitScript((scriptBody) => {
-  window.GM = {
-    addStyle(css) {
-      const inject = () => {
-        const s = document.createElement('style');
-        s.textContent = css;
-        (document.head || document.documentElement).appendChild(s);
+  try {
+    const context = browser.contexts()[0] || (await browser.newContext({ viewport: { width: 1280, height: 800 } }));
+    page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await page.addInitScript((scriptBody) => {
+      window.GM = {
+        addStyle(css) {
+          const inject = () => {
+            const s = document.createElement('style');
+            s.textContent = css;
+            (document.head || document.documentElement).appendChild(s);
+          };
+          if (document.head || document.documentElement) inject();
+          else document.addEventListener('DOMContentLoaded', inject, { once: true });
+          return Promise.resolve();
+        },
       };
-      if (document.head || document.documentElement) inject();
-      else document.addEventListener('DOMContentLoaded', inject, { once: true });
-      return Promise.resolve();
-    },
-  };
-  (0, eval)(scriptBody);
-}, userscriptSrc);
+      (0, eval)(scriptBody);
+    }, userscriptSrc);
 
-await page.goto('https://mail.google.com/mail/u/0/#inbox', { waitUntil: 'domcontentloaded', timeout: 45_000 });
-await page.waitForSelector('tr.zA', { timeout: 20_000 });
-await page.waitForTimeout(2000);
-
-await page.evaluate(({ labels, emails }) => {
-  document.title = 'Inbox (3) - count@dracula.transylvania - Gmail';
-
-  // 1. Replace top-right account avatar with a Dracula "D" badge
-  const avatarBtn = document.querySelector('a[aria-label*="Google Account"], a.gb_B');
-  if (avatarBtn) {
-    avatarBtn.setAttribute('aria-label', 'Google Account: Count Dracula (count@dracula.transylvania)');
-    const badge = document.createElement('div');
-    badge.style.cssText = 'width:32px;height:32px;border-radius:50%;background:#bd93f9;color:#21222c;font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;';
-    badge.textContent = 'D';
-    avatarBtn.replaceChildren(badge);
-  }
-
-  // 2. Replace Inbox/Drafts unread counts
-  const inboxCount = document.querySelector('.aHS-bnt .bsU');
-  if (inboxCount) inboxCount.textContent = '3';
-  const draftsCount = document.querySelector('.aHS-bnq .bsU');
-  if (draftsCount) draftsCount.textContent = '1';
-
-  // 3. Replace (and clone if needed) custom sidebar labels with Dracula labels
-  const sidebarLabels = [...document.querySelectorAll('.TK .TO .TN')].filter((tn) =>
-    tn.querySelector('.qj[style*="background-color"], .qj[style*="border-color"]')
-  );
-  if (sidebarLabels.length) {
-    const templateItem = sidebarLabels[0].closest('.aim');
-    const container = templateItem?.parentElement;
-    while (sidebarLabels.length < labels.length && templateItem && container) {
-      const clone = templateItem.cloneNode(true);
-      container.appendChild(clone);
-      const tn = clone.querySelector('.TN');
-      if (tn) sidebarLabels.push(tn);
-      else break;
+    await page.goto('https://mail.google.com/mail/u/0/#inbox', { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.waitForTimeout(2000);
+    if (page.url().includes('accounts.google.com') || page.url().includes('workspace.google.com')) {
+      console.error(
+        `Not signed in to Gmail in the browser at ${opts.cdp}. Sign in there first, then re-run \`npm run screenshot\`.`,
+      );
+      return 2;
     }
-  }
-  sidebarLabels.forEach((tn, idx) => {
-    const item = labels[idx];
-    if (!item) {
-      const row = tn.closest('.aim');
-      if (row) row.style.display = 'none';
-      return;
-    }
-    const nameEl = tn.querySelector('.nU > a, .n0');
-    if (nameEl) {
-      nameEl.textContent = item.name;
-      nameEl.setAttribute('title', item.name);
-    }
-    const icon = tn.querySelector('.qj');
-    if (icon) {
-      icon.style.setProperty('background-color', item.color, 'important');
-      icon.style.setProperty('border-color', item.color, 'important');
-      icon.dataset.draculaLabel = `${icon.style.backgroundColor}|${icon.style.borderColor}`;
-    }
-    const countEl = tn.querySelector('.bsU');
-    if (countEl) countEl.textContent = item.count;
-  });
 
-  // 4. Replace inbox rows with funny Dracula emails
-  const tbody = document.querySelector('tr.zA')?.parentElement;
-  if (tbody) {
-    const existingRows = [...tbody.querySelectorAll('tr.zA')];
-    const templateRow = existingRows[0];
-    while (existingRows.length < emails.length && templateRow) {
-      const clone = templateRow.cloneNode(true);
-      tbody.appendChild(clone);
-      existingRows.push(clone);
-    }
-    existingRows.forEach((row, idx) => {
-      const mail = emails[idx];
-      if (!mail) {
-        row.style.display = 'none';
-        return;
+    await page.waitForSelector('tr.zA', { timeout: 20_000 });
+    await page.waitForTimeout(1500);
+
+    await page.evaluate(({ labels, emails }) => {
+      document.title = 'Inbox (3) - count@dracula.transylvania - Gmail';
+
+      // 1. Replace top-right account avatar with a Dracula "D" badge
+      const avatarBtn = document.querySelector('a[aria-label*="Google Account"], a.gb_B');
+      if (avatarBtn) {
+        avatarBtn.setAttribute('aria-label', 'Google Account: Count Dracula (count@dracula.transylvania)');
+        const badge = document.createElement('div');
+        badge.style.cssText =
+          'width:32px;height:32px;border-radius:50%;background:#bd93f9;color:#21222c;font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;';
+        badge.textContent = 'D';
+        avatarBtn.replaceChildren(badge);
       }
-      row.classList.remove('zE', 'yO', 'x7');
-      row.classList.add(mail.unread ? 'zE' : 'yO');
 
-      const senderEls = row.querySelectorAll('.yX .yW span[email], .yX .yW .bA4 span, .yX .yW .zF, .yX .yW .yP');
-      senderEls.forEach((s) => {
-        s.textContent = mail.sender;
-        if (s.hasAttribute('email')) s.setAttribute('email', 'noreply@dracula.transylvania');
-        if (s.hasAttribute('name')) s.setAttribute('name', mail.sender);
-        s.style.fontWeight = mail.unread ? '700' : '400';
+      // 2. Replace Inbox/Drafts unread counts
+      const inboxCount = document.querySelector('.aHS-bnt .bsU');
+      if (inboxCount) inboxCount.textContent = '3';
+      const draftsCount = document.querySelector('.aHS-bnq .bsU');
+      if (draftsCount) draftsCount.textContent = '1';
+
+      // 3. Clear Promotions/Social category tab unread pills and sender previews (keep .aKz tab title)
+      document.querySelectorAll('[role="tab"] .aKx').forEach((wrap) => {
+        for (const child of [...wrap.children]) {
+          if (!child.classList.contains('aKz')) child.remove();
+        }
       });
 
-      const subjEl = row.querySelector('.bog span, .bog, .bqe');
-      if (subjEl) {
-        subjEl.textContent = mail.subject;
-        subjEl.style.fontWeight = mail.unread ? '700' : '400';
-      }
-
-      const snipEl = row.querySelector('.y2');
-      if (snipEl) snipEl.textContent = mail.snippet;
-
-      const timeEl = row.querySelector('.xW span, .xW');
-      if (timeEl) {
-        timeEl.textContent = mail.time;
-        timeEl.setAttribute('title', mail.time);
-        timeEl.style.fontWeight = mail.unread ? '700' : '400';
-      }
-
-      const star = row.querySelector('td.apU > .T-KT');
-      if (star) {
-        star.classList.toggle('T-KT-Jp', !!mail.starred);
-        star.classList.toggle('aXw', !mail.starred);
-      }
-
-      row.querySelectorAll('.brd, .ar.as').forEach((el) => el.remove());
-      if (mail.label) {
-        const subjectWrap = row.querySelector('.y6');
-        if (subjectWrap) {
-          const chip = document.createElement('span');
-          chip.className = 'ar as';
-          chip.style.cssText = 'display:inline-flex;align-items:center;margin-right:6px;vertical-align:middle;';
-          const pill = document.createElement('span');
-          pill.className = 'at';
-          pill.style.cssText = `background-color:${mail.label.bg} !important;color:#21222c !important;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:600;line-height:16px;`;
-          pill.textContent = mail.label.name;
-          chip.appendChild(pill);
-          subjectWrap.prepend(chip);
+      // 4. Replace ALL custom sidebar labels (both colored and default-gray) with Dracula labels
+      const sidebarLabels = [...document.querySelectorAll('.TK .TO .TN')].filter(
+        (tn) =>
+          tn.querySelector('a[href*="#label/"]') ||
+          tn.querySelector('.qj[style*="background-color"], .qj[style*="border-color"]'),
+      );
+      if (sidebarLabels.length) {
+        const templateItem = sidebarLabels[0].closest('.aim');
+        const container = templateItem?.parentElement;
+        while (sidebarLabels.length < labels.length && templateItem && container) {
+          const clone = templateItem.cloneNode(true);
+          container.appendChild(clone);
+          const tn = clone.querySelector('.TN');
+          if (tn) sidebarLabels.push(tn);
+          else break;
         }
       }
-    });
+      sidebarLabels.forEach((tn, idx) => {
+        const item = labels[idx];
+        if (!item) {
+          const row = tn.closest('.aim');
+          if (row) row.style.display = 'none';
+          return;
+        }
+        const nameEl = tn.querySelector('.nU > a, .n0');
+        if (nameEl) {
+          nameEl.textContent = item.name;
+          nameEl.setAttribute('title', item.name);
+        }
+        const icon = tn.querySelector('.qj');
+        if (icon) {
+          icon.style.setProperty('background-color', item.color, 'important');
+          icon.style.setProperty('border-color', item.color, 'important');
+          icon.dataset.draculaLabel = `${icon.style.backgroundColor}|${icon.style.borderColor}`;
+        }
+        const countEl = tn.querySelector('.bsU');
+        if (countEl) countEl.textContent = item.count;
+      });
+
+      // 5. Replace inbox rows with funny Dracula emails
+      const tbody = document.querySelector('tr.zA')?.parentElement;
+      if (tbody) {
+        const existingRows = [...tbody.querySelectorAll('tr.zA')];
+        const templateRow = existingRows[0];
+        while (existingRows.length < emails.length && templateRow) {
+          const clone = templateRow.cloneNode(true);
+          tbody.appendChild(clone);
+          existingRows.push(clone);
+        }
+        existingRows.forEach((row, idx) => {
+          const mail = emails[idx];
+          if (!mail) {
+            row.style.display = 'none';
+            return;
+          }
+          row.classList.remove('zE', 'yO', 'x7');
+          row.classList.add(mail.unread ? 'zE' : 'yO');
+
+          const senderWrap = row.querySelector('.yX .yW');
+          if (senderWrap) {
+            const senderSpan = document.createElement('span');
+            senderSpan.className = mail.unread ? 'zF' : 'yP';
+            senderSpan.setAttribute('email', 'noreply@dracula.transylvania');
+            senderSpan.setAttribute('name', mail.sender);
+            senderSpan.style.fontWeight = mail.unread ? '700' : '400';
+            senderSpan.textContent = mail.sender;
+            senderWrap.replaceChildren(senderSpan);
+          }
+
+          const subjEl = row.querySelector('.bog span, .bog, .bqe');
+          if (subjEl) {
+            subjEl.textContent = mail.subject;
+            subjEl.style.fontWeight = mail.unread ? '700' : '400';
+          }
+
+          const snipEl = row.querySelector('.y2');
+          if (snipEl) snipEl.textContent = mail.snippet;
+
+          const timeEl = row.querySelector('.xW span, .xW');
+          if (timeEl) {
+            timeEl.textContent = mail.time;
+            timeEl.setAttribute('title', mail.time);
+            timeEl.style.fontWeight = mail.unread ? '700' : '400';
+          }
+
+          const star = row.querySelector('td.apU > .T-KT');
+          if (star) {
+            star.classList.toggle('T-KT-Jp', !!mail.starred);
+            star.classList.toggle('aXw', !mail.starred);
+          }
+
+          row.querySelectorAll('.brd, .ar.as').forEach((el) => el.remove());
+          if (mail.label) {
+            const subjectWrap = row.querySelector('.y6');
+            if (subjectWrap) {
+              const chip = document.createElement('span');
+              chip.className = 'ar as';
+              chip.style.cssText = 'display:inline-flex;align-items:center;margin-right:6px;vertical-align:middle;';
+              const pill = document.createElement('span');
+              pill.className = 'at';
+              pill.style.cssText = `background-color:${mail.label.bg} !important;color:#21222c !important;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:600;line-height:16px;`;
+              pill.textContent = mail.label.name;
+              chip.appendChild(pill);
+              subjectWrap.prepend(chip);
+            }
+          }
+        });
+      }
+
+      // 6. Update pagination text
+      const countSpan = document.querySelector('.Dj');
+      if (countSpan) countSpan.textContent = '1–11 of 666';
+    }, { labels: MOCK_LABELS, emails: MOCK_EMAILS });
+
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: opts.out });
+    console.log('Saved screenshot to', opts.out);
+    return 0;
+  } finally {
+    await page?.close().catch(() => {});
+    await browser.close().catch(() => {});
   }
+}
 
-  // 5. Update pagination text
-  const countSpan = document.querySelector('.Dj');
-  if (countSpan) countSpan.textContent = '1–11 of 666';
-}, { labels: MOCK_LABELS, emails: MOCK_EMAILS });
-
-await page.waitForTimeout(600);
-await page.screenshot({ path: outPath });
-await page.close();
-await browser.close();
-console.log('Saved screenshot to', outPath);
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let opts;
+  try {
+    opts = parseCliArgs(process.argv.slice(2));
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
+  }
+  if (opts.help) {
+    usage();
+    process.exit(0);
+  }
+  captureScreenshot(opts)
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(err);
+      process.exit(2);
+    });
+}

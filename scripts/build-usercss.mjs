@@ -15,16 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SRC_PATH = path.join(REPO_ROOT, 'gmail-dracula.user.js');
 const OUT_PATH = path.join(REPO_ROOT, 'gmail-dracula.user.css');
-
-const src = fs.readFileSync(SRC_PATH, 'utf8');
-const version = src.match(/\/\/\s*@version\s+([^\s]+)/)?.[1] || '1.0.0';
-const cssMatch = src.match(/const css = `([\s\S]*?)`;/);
-const ogsMatch = src.match(/const ogsCss = `([\s\S]*?)`;/);
-
-if (!cssMatch || !ogsMatch) {
-  console.error('Failed to extract css / ogsCss blocks from gmail-dracula.user.js');
-  process.exit(1);
-}
+const PKG_PATH = path.join(REPO_ROOT, 'package.json');
 
 const indent = (block) =>
   block
@@ -33,7 +24,30 @@ const indent = (block) =>
     .map((line) => (line.length ? `  ${line}` : ''))
     .join('\n');
 
-const output = `/* ==UserStyle==
+export function buildUserCss(src) {
+  const version = src.match(/\/\/\s*@version\s+([^\s]+)/)?.[1];
+  if (!version) {
+    throw new Error('Missing @version header in gmail-dracula.user.js');
+  }
+
+  const cssMatch = src.match(/const css = `([\s\S]*?)`;/);
+  const ogsMatch = src.match(/const ogsCss = `([\s\S]*?)`;/);
+  if (!cssMatch || !ogsMatch) {
+    throw new Error('Failed to extract css / ogsCss blocks from gmail-dracula.user.js');
+  }
+
+  for (const [name, block] of [
+    ['css', cssMatch[1]],
+    ['ogsCss', ogsMatch[1]],
+  ]) {
+    if (block.includes('\\') || block.includes('${')) {
+      throw new Error(
+        `Unsupported JS escape or template interpolation in ${name} block; unescape before generating .user.css`,
+      );
+    }
+  }
+
+  const output = `/* ==UserStyle==
 @name           Dracula for Gmail
 @namespace      github.com/dracula/gmail
 @version        ${version}
@@ -59,20 +73,40 @@ ${indent(ogsMatch[1])}
 }
 `;
 
-if (process.argv.includes('--check')) {
-  const existing = fs.existsSync(OUT_PATH) ? fs.readFileSync(OUT_PATH, 'utf8') : '';
-  if (existing !== output) {
-    console.error('gmail-dracula.user.css is out of date. Run `npm run build:css`.');
+  return { output, version };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const src = fs.readFileSync(SRC_PATH, 'utf8');
+  let output;
+  let version;
+  try {
+    ({ output, version } = buildUserCss(src));
+  } catch (err) {
+    console.error(err.message);
     process.exit(1);
   }
-  const opens = (output.match(/\{/g) || []).length;
-  const closes = (output.match(/\}/g) || []).length;
-  if (opens !== closes) {
-    console.error(`Unbalanced braces in gmail-dracula.user.css (${opens} != ${closes})`);
-    process.exit(1);
+
+  if (process.argv.includes('--check')) {
+    const pkg = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8'));
+    if (pkg.version !== version) {
+      console.error(`Version mismatch: package.json (${pkg.version}) != gmail-dracula.user.js (${version})`);
+      process.exit(1);
+    }
+    const existing = fs.existsSync(OUT_PATH) ? fs.readFileSync(OUT_PATH, 'utf8') : '';
+    if (existing !== output) {
+      console.error('gmail-dracula.user.css is out of date. Run `npm run build:css`.');
+      process.exit(1);
+    }
+    const opens = (output.match(/\{/g) || []).length;
+    const closes = (output.match(/\}/g) || []).length;
+    if (opens !== closes) {
+      console.error(`Unbalanced braces in gmail-dracula.user.css (${opens} != ${closes})`);
+      process.exit(1);
+    }
+    console.log(`OK: gmail-dracula.user.css up to date (${opens} blocks, v${version})`);
+  } else {
+    fs.writeFileSync(OUT_PATH, output, 'utf8');
+    console.log(`Generated ${path.relative(REPO_ROOT, OUT_PATH)} (v${version})`);
   }
-  console.log(`OK: gmail-dracula.user.css up to date (${opens} blocks, v${version})`);
-} else {
-  fs.writeFileSync(OUT_PATH, output, 'utf8');
-  console.log(`Generated ${path.relative(REPO_ROOT, OUT_PATH)} (v${version})`);
 }

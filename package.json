@@ -7,9 +7,9 @@
   "scripts": {
     "build:css": "node scripts/build-usercss.mjs",
     "audit": "node scripts/audit-gmail.mjs",
-    "audit:login": "node scripts/audit-gmail.mjs --login",
     "screenshot": "node scripts/capture-screenshot.mjs",
-    "check": "node --check gmail-dracula.user.js && node --check scripts/audit-gmail.mjs && node --check scripts/capture-screenshot.mjs && node --check scripts/build-usercss.mjs && node scripts/build-usercss.mjs --check"
+    "test": "node --test scripts/scripts.test.mjs",
+    "check": "node --check gmail-dracula.user.js && node --check scripts/audit-gmail.mjs && node --check scripts/capture-screenshot.mjs && node --check scripts/build-usercss.mjs && node --check scripts/scripts.test.mjs && node scripts/build-usercss.mjs --check && node --test scripts/scripts.test.mjs"
   },
   "devDependencies": {
     "playwright": "^1.66.0"
