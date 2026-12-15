@@ -8,7 +8,7 @@
 
 > Pure CSS with zero JavaScript. If you also want automatic Dracula label color remapping, use the `.user.js` option below.
 
-#### Install in Safari (macOS & iOS)
+#### Install with Userscripts (Safari on macOS & iOS)
 
 1. Install the open-source [Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887) Safari extension on macOS and/or iOS.
 2. Save [`gmail-dracula.user.js`](./gmail-dracula.user.js) into your Userscripts directory (use an **iCloud Drive** folder such as `iCloud Drive/Userscripts` and select **Keep Downloaded** to sync between macOS and iOS).
@@ -17,10 +17,12 @@
 
 > **macOS "Add to Dock" Web App:** If you use Gmail via Safari's *File → Add to Dock*, open **Gmail → Settings → Extensions** inside the Gmail web app and enable **Userscripts** for `mail.google.com` (and `ogs.google.com`) there as well.
 
-#### Install with Violentmonkey or Tampermonkey (Optional — Includes Label Color Remapping)
+#### Install with Violentmonkey or Tampermonkey (Chrome, Brave, Edge, Firefox)
 
 1. Install [Violentmonkey](https://violentmonkey.github.io/) or [Tampermonkey](https://www.tampermonkey.net/).
 2. Create a new userscript and paste [`gmail-dracula.user.js`](./gmail-dracula.user.js), then save and reload [Gmail](https://mail.google.com).
+
+> Includes automatic Dracula label color remapping in addition to the full CSS theme.
 
 #### Activating Theme
 
