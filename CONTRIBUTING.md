@@ -4,9 +4,11 @@
 
 ## Project Layout
 
-- `gmail-dracula.user.js` — Single-file userscript (desktop Gmail, iOS mobile web Gmail, label color remapper, and `ogs.google.com` Apps/Account popups).
+- `gmail-dracula.user.js` — Single-source-of-truth userscript (desktop Gmail, iOS mobile web Gmail, label color remapper, and `ogs.google.com` Apps/Account popups).
+- `gmail-dracula.user.css` — Generated Stylus UserStyle (pure CSS; regenerate with `npm run build:css`).
 - `INSTALL.md` — Installation guide rendered on `draculatheme.com`.
 - `screenshot.png` — PII-free preview screenshot using mock Dracula emails.
+- `scripts/build-usercss.mjs` — Generates and checks `gmail-dracula.user.css` from `gmail-dracula.user.js`.
 - `scripts/audit-gmail.mjs` — Local Playwright visual/contrast & selector-coverage audit.
 - `scripts/capture-screenshot.mjs` — Local Playwright script to regenerate `screenshot.png` in memory without modifying real Gmail data.
 
@@ -14,7 +16,8 @@
 
 ```bash
 npm install                                     # Install Playwright devDependency
-npm run check                                   # Syntax-check userscript and helper scripts
+npm run build:css                               # Regenerate gmail-dracula.user.css from gmail-dracula.user.js
+npm run check                                   # Syntax-check scripts and verify .user.css is in sync
 npm run audit -- --cdp http://127.0.0.1:9222    # Run 10-view Playwright visual/contrast audit
 npm run screenshot                              # Regenerate PII-free screenshot.png over CDP
 ```

@@ -1,6 +1,6 @@
 # Dracula for [Gmail](https://mail.google.com)
 
-> A dark theme for [Gmail](https://mail.google.com) via userscript (Safari on macOS & iOS, Chrome, Brave, Edge, and Firefox).
+> A dark theme for [Gmail](https://mail.google.com) — available as a pure CSS **Stylus** UserStyle (`gmail-dracula.user.css`) and a full **Userscript** (`gmail-dracula.user.js` for Safari on macOS & iOS, Violentmonkey, and Tampermonkey).
 
 ![Screenshot](./screenshot.png)
 
@@ -17,7 +17,8 @@ All instructions can be found in [INSTALL.md](./INSTALL.md).
 ## Development & Visual Audit
 
 ```bash
-npm run check                                   # Syntax-check userscript and audit script
+npm run build:css                               # Regenerate gmail-dracula.user.css from gmail-dracula.user.js
+npm run check                                   # Syntax-check scripts and verify .user.css is in sync
 npm run audit -- --cdp http://127.0.0.1:9222    # Run 10-view Playwright visual/contrast audit
 ```
 

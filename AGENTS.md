@@ -4,7 +4,7 @@ Instructions for AI coding agents maintaining this repository on GitHub.
 
 ## Repository Scope
 
-- **Deliverable:** `gmail-dracula.user.js` is the only file end users install. Keep it self-contained (zero external CDN requests, zero `@require` URLs, zero telemetry).
+- **Deliverables:** `gmail-dracula.user.js` is the single source of truth for CSS and JS; `gmail-dracula.user.css` is the generated Stylus UserStyle built from it via `npm run build:css`. Never edit `gmail-dracula.user.css` by hand. Keep both self-contained (zero external CDN requests, zero `@require` URLs, zero telemetry).
 - **Maintainer scripts:** `scripts/audit-gmail.mjs` and `scripts/capture-screenshot.mjs` are local Playwright ES modules (`"type": "module"`). They are for local developer use only—never run live authenticated Gmail tests in CI.
 
 ## Userscript Rules (`gmail-dracula.user.js`)
@@ -23,7 +23,7 @@ Instructions for AI coding agents maintaining this repository on GitHub.
 
 ## Verification Before Every Commit
 
-1. Run `npm run check` (`node --check` on `gmail-dracula.user.js`, `scripts/audit-gmail.mjs`, and `scripts/capture-screenshot.mjs`).
-2. Verify balanced `{}` braces in both `css` and `ogsCss` template literals inside `gmail-dracula.user.js`.
+1. After editing CSS in `gmail-dracula.user.js`, run `npm run build:css` to regenerate `gmail-dracula.user.css`.
+2. Run `npm run check` (`node --check` on all JS files + `build-usercss.mjs --check` to confirm `.user.css` is up to date and braces are balanced).
 3. Verify no accidental PII or private hostnames exist in tracked files (`git diff`).
 4. Use Conventional Commits and never force-push or amend on `main`.
