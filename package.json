@@ -1,0 +1,16 @@
+{
+  "name": "gmail-dracula-theme",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dracula color theme userscript for Gmail in Safari (macOS & iOS)",
+  "type": "module",
+  "scripts": {
+    "audit": "node scripts/audit-gmail.mjs",
+    "audit:login": "node scripts/audit-gmail.mjs --login",
+    "screenshot": "node scripts/capture-screenshot.mjs",
+    "check": "node --check gmail-dracula.user.js && node --check scripts/audit-gmail.mjs && node --check scripts/capture-screenshot.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}
